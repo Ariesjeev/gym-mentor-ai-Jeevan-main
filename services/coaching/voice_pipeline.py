@@ -1,5 +1,7 @@
 import time
+import base64
 import streamlit as st
+import streamlit.components.v1 as components
 import queue
 import threading
 import os
@@ -165,6 +167,9 @@ class VoicePipeline:
             
             st.session_state.coach_feedback = text
             if audio_bytes:
+                st.session_state.audio_to_play = audio_bytes
+                st.session_state.audio_duration = duration
+                st.session_state.audio_play_start = now
                 return audio_bytes, text, duration
             return None
 
@@ -354,15 +359,18 @@ def autoplay_audio(audio_bytes):
     # This keeps the key identical during page reruns of the same sound track.
     audio_hash = hashlib.md5(audio_bytes).hexdigest()
 
-    # Detect format dynamically (WAV starts with RIFF, gTTS generates MP3)
+    # Detect format dynamically (WAV starts with RIFF; gTTS generates MPEG audio).
     if audio_bytes.startswith(b'RIFF'):
         mime_type = "audio/wav"
     else:
-        mime_type = "audio/mp3"
+        mime_type = "audio/mpeg"
 
-    # Play natively using Streamlit.
-    st.audio(
-        audio_bytes,
-        format=mime_type,
-        autoplay=True
+    audio_data = base64.b64encode(audio_bytes).decode("ascii")
+    components.html(
+        f"""
+        <audio controls autoplay style="width: 100%;">
+            <source src="data:{mime_type};base64,{audio_data}" type="{mime_type}">
+        </audio>
+        """,
+        height=54,
     )

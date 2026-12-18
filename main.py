@@ -1,7 +1,13 @@
+import base64
+import html
+import io
 import streamlit as st
+import streamlit.components.v1 as components
 import os
 import time
 import pandas as pd
+from pathlib import Path
+from PIL import Image
 from services.auth.login_wall import render_login_wall
 from services.state.session_defaults import initial_session_defaults
 from services.config.workout_config import EXERCISE_OPTIONS
@@ -27,11 +33,54 @@ from services.webrtc_patch import patch_webrtc_asyncio
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 patch_webrtc_asyncio()
 
+APP_DIR = Path(__file__).resolve().parent
+DEMO_IMAGES = {
+    "Squats": APP_DIR / "static" / "demos" / "squat.png",
+    "Push-ups": APP_DIR / "static" / "demos" / "pushup.png",
+    "Biceps Curls (Dumbbell)": APP_DIR / "static" / "demos" / "bicep_curl.png",
+    "Shoulder Press": APP_DIR / "static" / "demos" / "shoulder_press.png",
+    "Lunges": APP_DIR / "static" / "demos" / "lunge.png",
+}
+
+
 def clean_html(html_content: str) -> str:
     """Helper to strip all leading/trailing whitespace from each line to prevent Streamlit from showing raw tags as code blocks."""
     if not html_content:
         return ""
     return "\n".join(line.strip() for line in html_content.splitlines())
+
+
+def render_exercise_demo(exercise: str, caption_suffix: str = "Correct Form") -> None:
+    image_path = DEMO_IMAGES.get(exercise)
+    if image_path is None:
+        logging.warning("No form guide image is configured for exercise %r.", exercise)
+        st.warning(f"No form guide image is configured for {exercise}.")
+        return
+    if not image_path.is_file():
+        logging.error("Form guide image is missing: %s", image_path)
+        st.warning(f"Form guide image is missing: {image_path.name}")
+        return
+
+    image_bytes = image_path.read_bytes()
+    with Image.open(io.BytesIO(image_bytes)) as image:
+        mime_type = Image.MIME.get(image.format)
+    if not mime_type:
+        logging.error("Unsupported form guide image format: %s", image_path)
+        st.warning(f"Unsupported form guide image format: {image_path.name}")
+        return
+
+    image_data = base64.b64encode(image_bytes).decode("ascii")
+    components.html(
+        f"""
+        <img
+            src="data:{mime_type};base64,{image_data}"
+            alt="{html.escape(exercise)} form guide"
+            style="display:block;width:100%;max-height:350px;object-fit:contain;"
+        >
+        """,
+        height=360,
+    )
+    st.caption(f"{exercise} — {caption_suffix}")
 
 
 @st.fragment(run_every="1s")
@@ -214,7 +263,7 @@ def main():
 
     # Trigger Greeting when application starts
     if st.session_state.get("voice_pipeline") and not st.session_state.get("greeting_played", False):
-        st.session_state.voice_pipeline.speak("Hello! Welcome to AI Gym Trainer.")
+        st.session_state.voice_pipeline.speak("Hello! Welcome to Apna AI Gym Trainer.")
         st.session_state.greeting_played = True
 
     workout_started = st.session_state.get("workout_started", False)
@@ -554,7 +603,17 @@ def main():
             st.markdown("")
             if st.button("🔊 Test Voice", use_container_width=True, key="test_voice_button"):
                 if st.session_state.voice_pipeline:
-                    st.session_state.voice_pipeline.speak("Voice system test successful", priority="high")
+                    result = st.session_state.voice_pipeline.speak(
+                        "Voice system test successful",
+                        priority="high",
+                    )
+                    if result:
+                        (
+                            st.session_state.audio_to_play,
+                            st.session_state.coach_feedback,
+                            st.session_state.audio_duration,
+                        ) = result
+                        st.session_state.audio_play_start = time.time()
                 else:
                     st.error("Voice pipeline not initialized!")
 
@@ -628,6 +687,7 @@ def main():
     
     if audio_to_play and st.session_state.get("voice_enabled", True) and st.session_state.get("voice_engine", "pyttsx3 / gTTS") == "pyttsx3 / gTTS":
         autoplay_audio(audio_to_play)
+        st.caption("If audio does not start automatically, press Play in the audio player or check this site's sound permission.")
 
     # Render the Web Speech API player if active
     if st.session_state.get("voice_enabled", True) and st.session_state.get("voice_engine", "pyttsx3 / gTTS") == "Web Speech API":
@@ -874,13 +934,6 @@ def main():
             )
 
             # ── 📹 Exercise Demo Section ─────────────────────────────────────────
-            DEMO_IMAGES = {
-                "Squats":                  "static/demos/squat.png",
-                "Push-ups":                "static/demos/pushup.png",
-                "Biceps Curls (Dumbbell)": "static/demos/bicep_curl.png",
-                "Shoulder Press":          "static/demos/shoulder_press.png",
-                "Lunges":                  "static/demos/lunge.png",
-            }
             DEMO_TIPS = {
                 "Squats":                  ["Feet shoulder-width apart", "Knees track over toes", "Back stays straight", "Thighs parallel to floor"],
                 "Push-ups":                ["Body in a straight line", "Hands shoulder-width apart", "Core tight throughout", "Chest touches the floor"],
@@ -909,9 +962,7 @@ def main():
 
             demo_col1, demo_col2 = st.columns([1, 1], gap="large")
             with demo_col1:
-                img_path = DEMO_IMAGES.get(demo_exercise)
-                if img_path and os.path.exists(img_path):
-                    st.image(img_path, caption=f"{demo_exercise} — Correct Form", use_container_width=True)
+                render_exercise_demo(demo_exercise)
             with demo_col2:
                 st.markdown("**✅ Key Form Points**")
                 for tip in DEMO_TIPS.get(demo_exercise, []):
@@ -1068,6 +1119,7 @@ def main():
                 st.markdown("#### 📊 Progress Tracker")
 
                 exercise = st.session_state.get("exercise_type")
+                render_exercise_demo(exercise, caption_suffix="Workout Form Guide")
                 total_reps = st.session_state.get("reps")
                 current_set_reps = st.session_state.get("current_set_reps")
                 reps_per_set = st.session_state.get("reps_per_set")

@@ -1,5 +1,6 @@
 import io
 import logging
+import wave
 from gtts import gTTS
 
 try:
@@ -23,7 +24,7 @@ class TextToSpeech:
     def text_to_speech(self, text, gender="Female", volume=1.0):
         if not text:
             return None
-        # Try gTTS (online) first
+        # Try gTTS (online) first.
         try:
             logging.info(f"[TextToSpeech] Generating speech via gTTS for text: '{text}'")
             tts = gTTS(text=text, lang=self.lang, slow=False)
@@ -37,13 +38,15 @@ class TextToSpeech:
         except Exception as e:
             logging.warning(f"[TextToSpeech] gTTS failed, trying offline fallback: {e}")
 
-        # Fallback: pyttsx3 (offline TTS) → write to a temp file → read bytes
+        # Fallback: pyttsx3 (offline TTS) → write to a temp file → read bytes.
         if not _PYTTSX3_AVAILABLE:
-            logging.warning("[TextToSpeech] pyttsx3 not available for offline fallback.")
+            logging.error("[TextToSpeech] pyttsx3 is not available for offline fallback.")
             return None
 
         try:
             import os
+            import tempfile
+
             # On Windows, pyttsx3/SAPI5 requires COM initialization on the current thread
             if os.name == 'nt' and _PYTHONCOM_AVAILABLE:
                 try:
@@ -51,14 +54,11 @@ class TextToSpeech:
                 except Exception as ce:
                     logging.warning(f"[TextToSpeech] Could not initialize COM: {ce}")
 
-            import tempfile
-
             logging.info(f"[TextToSpeech] Generating offline speech via pyttsx3 for text: '{text}'")
             engine = _pyttsx3_module.init()
             engine.setProperty("rate", 165)
             engine.setProperty("volume", volume)
 
-            # Select voice by gender
             voices = engine.getProperty("voices")
             for voice in voices:
                 v_name = voice.name.lower()
@@ -72,23 +72,15 @@ class TextToSpeech:
             with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
                 tmp_path = tmp.name
 
-            logging.info(f"[TextToSpeech] Saving offline speech to temp file: {tmp_path}")
             engine.save_to_file(text, tmp_path)
             engine.runAndWait()
 
-            # Diagnostic logs
-            file_exists = os.path.exists(tmp_path)
-            file_size = os.path.getsize(tmp_path) if file_exists else 0
-            logging.info(f"[TextToSpeech] pyttsx3 temp file status: exists={file_exists}, size={file_size} bytes")
-
             data = None
-            if file_exists:
+            if os.path.exists(tmp_path):
                 with open(tmp_path, "rb") as f:
                     data = f.read()
                 os.remove(tmp_path)
-                logging.info(f"[TextToSpeech] Successfully read pyttsx3 data from temp file. Data size={len(data) if data else 0} bytes")
 
-            # On Windows, clean up COM to prevent leaks
             if os.name == 'nt' and _PYTHONCOM_AVAILABLE:
                 try:
                     _pythoncom_module.CoUninitialize()
@@ -96,7 +88,11 @@ class TextToSpeech:
                     pass
 
             if data:
-                return data
+                with wave.open(io.BytesIO(data), "rb") as audio_file:
+                    if audio_file.getnframes() > 0:
+                        logging.info(f"[TextToSpeech] pyttsx3 generated a valid WAV ({len(data)} bytes).")
+                        return data
+                logging.error("[TextToSpeech] pyttsx3 generated an empty WAV file.")
         except Exception as e:
             logging.error(f"[TextToSpeech] pyttsx3 fallback also failed: {e}", exc_info=True)
 
