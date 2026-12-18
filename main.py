@@ -627,7 +627,8 @@ def main():
                 st.markdown("")
                 if st.button("🔊 RAW AUDIO TEST", use_container_width=True, key="raw_audio_test_button"):
                     st.sidebar.write("Playing raw audio bytes directly...")
-                    st.audio(raw_audio, autoplay=True)
+                    audio_format = "audio/wav" if raw_audio.startswith(b"RIFF") else "audio/mpeg"
+                    st.audio(raw_audio, format=audio_format, autoplay=True)
 
         # Phase 9: Debug Panel (Only in Developer Mode)
         if st.session_state.get("developer_mode", False):
