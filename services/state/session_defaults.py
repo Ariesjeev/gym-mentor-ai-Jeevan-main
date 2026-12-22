@@ -5,6 +5,7 @@ def initial_session_defaults():
     defaults = {
         "username": None,
         "user_id": None,
+        "show_logout_confirmation": False,
         "workout_started": False,
         "exercise_type": "Squats",
         "target_sets": 0,

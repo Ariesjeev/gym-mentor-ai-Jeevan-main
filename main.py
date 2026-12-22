@@ -172,6 +172,23 @@ def render_rest_timer():
     st.progress(progress_val)
 
 
+@st.dialog("Confirm logout")
+def confirm_logout_dialog():
+    st.write("Are you sure you want to log out?")
+    st.caption("Your goals are with in reach! Take a break, then come back and keep getting stronger.")
+    confirm_col, cancel_col = st.columns(2)
+
+    with confirm_col:
+        if st.button("Yes, log out", key="confirm_logout_button", use_container_width=True):
+            st.session_state.clear()
+            st.rerun()
+
+    with cancel_col:
+        if st.button("Cancel", key="cancel_logout_button", use_container_width=True):
+            st.session_state["show_logout_confirmation"] = False
+            st.rerun()
+
+
 def main():
     st.set_page_config(
         page_icon="🏋️‍♀️",
@@ -189,6 +206,9 @@ def main():
         return 
 
     initial_session_defaults()
+
+    if st.session_state.get("show_logout_confirmation", False):
+        confirm_logout_dialog()
 
     if st.session_state.get("voice_event_bus") is None:
         st.session_state.voice_event_bus = VoiceEventBus()
@@ -273,6 +293,9 @@ def main():
 
         if st.session_state.username:
             st.caption(f"👤 Login as {st.session_state.username}")
+            if st.button("Log out", key="logout_button", use_container_width=True):
+                st.session_state["show_logout_confirmation"] = True
+                st.rerun()
 
         st.divider()
         st.subheader("Workout Plan")
